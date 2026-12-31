@@ -96,6 +96,9 @@ let waitingZero = false, zeroSince = 0, stableRef = null, stableSince = 0;
 let state = { dashName: "", pickKey: "", packer: "", boxes: [], pendingBoxes: [], weights: {}, totalWeight: 0 };
 let selectedBox = null, isSending = false, isSyncing = false;
 let audioCtx = null;
+let lastLivePushAt = 0, lastPushedWt = null;
+
+const wtChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("omron_scale_v1") : null;
 
 if (!("serial" in navigator)) {
   const wb = document.getElementById("warnBar");
@@ -126,16 +129,27 @@ function setLog(txt, col) {
 }
 
 function parseWeight(line) {
-  if (/OL|OVER|ERR/i.test(line)) return null;
-  const m = line.match(/([+-]?\s*\d+\.\d+)/) || line.match(/([+-]?\s*\d+)/);
-  if (!m) return null;
-  let v = parseFloat(m[1].replace(/\s+/g, ""));
-  if (isNaN(v)) return null;
-  // Raw output decimal illade grams (e.g., 1760) bandre kg ge convert madu
-  if (!/\./.test(m[1]) && Math.abs(v) >= 20) v = v / 1000;
-  return v;
-}
+  if (!line || /OL|OVER|ERR/i.test(line)) return null;
+  const s = String(line);
 
+  // 1) Decimal value idre adanne direct (0.060 -> 0.06, 1.760 -> 1.76)
+  const decMatch = s.match(/([+-]?\d+\.\d+)/);
+  if (decMatch) {
+    const dv = parseFloat(decMatch[1]);
+    if (!isNaN(dv)) return Math.round(dv * 1000) / 1000;
+  }
+
+  // 2) Decimal illade integers idre (grams/unit basis)
+  const intMatch = s.match(/([+-]?\d+)/);
+  if (!intMatch) return null;
+  const iv = parseFloat(intMatch[1]);
+  if (isNaN(iv)) return null;
+
+  if (/\bkg\b/i.test(s)) return iv;
+  if (/\bg\b/i.test(s) && !/kg/i.test(s)) return Math.round((iv / 1000) * 1000) / 1000;
+  if (Math.abs(iv) >= 20) return Math.round((iv / 1000) * 1000) / 1000;
+  return iv;
+}
 
 function updateDisplay() {
   const el = document.getElementById("wtVal");
@@ -144,7 +158,44 @@ function updateDisplay() {
   const cleanRaw = String(rawText || "").replace(/[^\x20-\x7E]/g, " ").trim();
   document.getElementById("rawVal").textContent = "Raw: " + (cleanRaw || "waiting...");
 }
- const wtChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("omron_scale_v1") : null;
+
+function pushLiveWeightToCloud(force = false) {
+  if (!API_URL || !API_KEY) return;
+  const cleanWt = Math.round((Number(latestWt) || 0) * 100) / 100;
+  if (cleanWt <= 0) return;
+
+  const now = Date.now();
+  const changed = lastPushedWt === null || Math.abs(cleanWt - lastPushedWt) >= 0.01;
+  if (!force && !changed && (now - lastLivePushAt) < 10000) return;
+  if (!force && (now - lastLivePushAt) < 2500) return;
+
+  lastLivePushAt = now;
+  lastPushedWt = cleanWt;
+
+  const pk = (document.getElementById("plOverride")?.value || "").trim() || (state?.pickKey || "");
+  const cbName = "omron_live_cb_" + now + "_" + Math.floor(Math.random() * 1000);
+  const script = document.createElement("script");
+
+  const params = new URLSearchParams({
+    callback: cbName,
+    action: "set_live",
+    key: API_KEY,
+    weight: String(cleanWt),
+    unstable: String(Boolean(isUnstable)),
+    raw: String(rawText || "").slice(0, 80),
+    pickKey: pk
+  });
+
+  function cleanup() {
+    try { delete window[cbName]; } catch (e) {}
+    if (script.parentNode) script.parentNode.removeChild(script);
+  }
+  window[cbName] = cleanup;
+  script.onerror = cleanup;
+
+  script.src = API_URL + (API_URL.includes("?") ? "&" : "?") + params.toString();
+  document.body.appendChild(script);
+}
 
 function publishLiveWeight() {
   const payload = {
@@ -152,12 +203,13 @@ function publishLiveWeight() {
     rawWt: latestWt,
     unstable: isUnstable,
     raw: rawText,
-    pickKey: document.getElementById("plOverride").value.trim() || state.pickKey || "",
+    pickKey: (document.getElementById("plOverride")?.value || "").trim() || (state?.pickKey || ""),
     selectedBox: selectedBox,
     ts: Date.now()
   };
   try { localStorage.setItem("OMRON_LIVE_WEIGHT", JSON.stringify(payload)); } catch (e) {}
   if (wtChannel) wtChannel.postMessage(payload);
+  pushLiveWeightToCloud(false);
 }
 
 setInterval(() => {
@@ -166,7 +218,6 @@ setInterval(() => {
     document.getElementById("sendBtn").textContent = "SEND B" + selectedBox + " (" + latestWt.toFixed(2) + " kg) — Space / F8";
   }
 }, 300);
-
 
 async function toggleConnect() {
   if (port) { await disconnect(); return; }
@@ -321,7 +372,6 @@ function apiPost(body) {
   });
 }
 
-
 async function syncState(manual) {
   if (isSyncing || isSending) return;
   isSyncing = true;
@@ -361,6 +411,7 @@ async function pushUpdates(updates, label) {
       stableSince = 0;
       beep(true);
       setLog("Saved " + label + " -> BOX_WEIGHTS! (Total: " + r.totalWeight + " kg)", "#4ade80");
+      pushLiveWeightToCloud(true);
       renderState();
     } else {
       beep(false);

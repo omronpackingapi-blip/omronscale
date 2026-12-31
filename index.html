@@ -144,6 +144,29 @@ function updateDisplay() {
   const cleanRaw = String(rawText || "").replace(/[^\x20-\x7E]/g, " ").trim();
   document.getElementById("rawVal").textContent = "Raw: " + (cleanRaw || "waiting...");
 }
+ const wtChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("omron_scale_v1") : null;
+
+function publishLiveWeight() {
+  const payload = {
+    weight: Math.round(latestWt * 100) / 100,
+    rawWt: latestWt,
+    unstable: isUnstable,
+    raw: rawText,
+    pickKey: document.getElementById("plOverride").value.trim() || state.pickKey || "",
+    selectedBox: selectedBox,
+    ts: Date.now()
+  };
+  try { localStorage.setItem("OMRON_LIVE_WEIGHT", JSON.stringify(payload)); } catch (e) {}
+  if (wtChannel) wtChannel.postMessage(payload);
+}
+
+setInterval(() => {
+  publishLiveWeight();
+  if (selectedBox && !isSending) {
+    document.getElementById("sendBtn").textContent = "SEND B" + selectedBox + " (" + latestWt.toFixed(2) + " kg) — Space / F8";
+  }
+}, 300);
+
 
 async function toggleConnect() {
   if (port) { await disconnect(); return; }

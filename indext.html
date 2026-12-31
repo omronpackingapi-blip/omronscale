@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Omron Scale Station (COM3)</title>
+<style>
+* { box-sizing: border-box; font-family: "Segoe UI", Arial, sans-serif; }
+body { margin: 0; padding: 12px; background: #0f172a; color: #f8fafc; }
+.card { max-width: 460px; margin: 0 auto; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.title { font-size: 14px; font-weight: 800; letter-spacing: 0.3px; }
+.pill { font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 12px; background: #334155; color: #cbd5e1; }
+.pill.ok { background: #14532d; color: #bbf7d0; }
+.pill.err { background: #7f1d1d; color: #fecaca; }
+.row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+select, input { background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 6px 8px; font-size: 12px; font-weight: 700; }
+button { border: none; border-radius: 6px; padding: 7px 12px; font-size: 12px; font-weight: 800; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-blue { background: #2563eb; color: #fff; }
+.btn-red { background: #dc2626; color: #fff; }
+.btn-green { background: #16a34a; color: #fff; font-size: 14px; padding: 11px 14px; width: 100%; }
+.btn-gray { background: #334155; color: #f8fafc; }
+.display { background: #020617; border: 2px solid #334155; border-radius: 8px; padding: 10px 12px; text-align: center; margin-bottom: 8px; }
+.wt { font-size: 46px; font-weight: 900; color: #4ade80; font-family: "Courier New", monospace; letter-spacing: 1px; line-height: 1.05; }
+.wt.zero { color: #64748b; }
+.wt.uns { color: #fbbf24; }
+.raw { font-size: 10.5px; color: #94a3b8; margin-top: 4px; font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box-area { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 9px; margin-bottom: 8px; }
+.meta { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; min-height: 26px; }
+.chip { background: #1e293b; border: 1.5px solid #475569; color: #e2e8f0; border-radius: 5px; padding: 4px 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; }
+.chip.sel { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+.range { display: flex; gap: 5px; align-items: center; margin-top: 8px; font-size: 11px; font-weight: 700; color: #cbd5e1; }
+.range input { width: 52px; text-align: center; padding: 5px; }
+.log { font-size: 11px; font-weight: 700; min-height: 16px; color: #93c5fd; margin-top: 7px; text-align: center; }
+.tog { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.warn-bar { display: none; background: #7f1d1d; color: #fecaca; padding: 7px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 700; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="card">
+<div id="warnBar" class="warn-bar"></div>
+<div class="top">
+<div class="title">&#9878; OMRON SCALE STATION</div>
+<span id="connPill" class="pill">Disconnected</span>
+</div>
+
+<div class="row">
+<select id="baudSel" title="Baud rate">
+<option value="9600" selected>9600 baud</option>
+<option value="4800">4800 baud</option>
+<option value="2400">2400 baud</option>
+<option value="19200">19200 baud</option>
+</select>
+<button id="connBtn" class="btn-blue" onclick="toggleConnect()">Connect COM3</button>
+<label class="tog" style="margin-left:auto;">
+<input type="checkbox" id="autoChk"> Auto (1s Stable)
+</label>
+</div>
+
+<div class="display">
+<div id="wtVal" class="wt zero">0.000 kg</div>
+<div id="rawVal" class="raw">Raw: waiting for scale data...</div>
+</div>
+
+<div class="box-area">
+<div class="meta">
+<span id="plInfo">PL: Waiting...</span>
+<span id="statInfo">Left: 0 | Total: 0 kg</span>
+</div>
+<div class="row" style="margin-bottom:6px;">
+<input id="plOverride" type="text" placeholder="Optional PL override" style="flex:1;" onchange="syncState(true)">
+<button class="btn-gray" onclick="syncState(true)">&#8635; Sync</button>
+</div>
+<div id="chips" class="chips"><span style="font-size:11px;color:#64748b;">Pending boxes illi kanisutte...</span></div>
+<button id="sendBtn" class="btn-green" onclick="sendSingle(false)" disabled>SEND WEIGHT (Space / F8)</button>
+<div class="range">
+<span>Range: B</span><input id="rFrom" type="number" min="1" value="1">
+<span>to</span><input id="rTo" type="number" min="1" value="1">
+<button class="btn-blue" style="margin-left:auto;padding:5px 10px;" onclick="sendRange()">Apply Live Wt</button>
+</div>
+</div>
+
+<div id="logMsg" class="log">Live Box Weight popup Sheet alli open irli.</div>
+</div>
+
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbzeVgc-_B-XY9MF8eNlc3_B7ACjIKPu9thl7zSIqUzNKZt0RkBJJiax0D-PlLTd3WV0/exec";
+const API_KEY = "OMRON-SCALE-2026";
+const MIN_WT = 0.02, ZERO_WT = 0.01, STABLE_TOL = 0.01, STABLE_MS = 1000;
+
+let port = null, reader = null, keepReading = false;
+let latestWt = 0, isUnstable = false, rawText = "";
+let waitingZero = false, zeroSince = 0, stableRef = null, stableSince = 0;
+let state = { dashName: "", pickKey: "", packer: "", boxes: [], pendingBoxes: [], weights: {}, totalWeight: 0 };
+let selectedBox = null, isSending = false, isSyncing = false;
+let audioCtx = null;
+
+if (!("serial" in navigator)) {
+const wb = document.getElementById("warnBar");
+wb.style.display = "block";
+wb.textContent = "Chrome / Edge alli HTTPS link open madu! (Plain Desktop file alli Web Serial work aagalla.)";
+document.getElementById("connBtn").disabled = true;
+}
+
+function beep(ok) {
+try {
+if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+if (audioCtx.state === "suspended") audioCtx.resume();
+const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+o.type = "sine"; o.frequency.value = ok ? 920 : 220;
+g.gain.setValueAtTime(0.15, audioCtx.currentTime);
+g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
+o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.15);
+} catch (e) {}
+}
+
+function setPill(cls, txt) {
+const p = document.getElementById("connPill");
+p.className = "pill " + cls; p.textContent = txt;
+}
+function setLog(txt, col) {
+const el = document.getElementById("logMsg");
+el.style.color = col || "#93c5fd"; el.textContent = txt;
+}
+
+function parseWeight(line) {
+if (/OL|OVER|ERR/i.test(line)) return null;
+const m = line.match(/([+-]?\s*\d+\.\d+)/) || line.match(/([+-]?\s*\d+)/);
+if (!m) return null;
+const v = parseFloat(m[1].replace(/\s+/g, ""));
+return isNaN(v) ? null : v;
+}
+
+function updateDisplay() {
+const el = document.getElementById("wtVal");
+el.textContent = latestWt.toFixed(3) + " kg";
+el.className = "wt" + (latestWt < MIN_WT ? " zero" : (isUnstable ? " uns" : ""));
+const cleanRaw = String(rawText || "").replace(/[^\x20-\x7E]/g, " ").trim();
+document.getElementById("rawVal").textContent = "Raw: " + (cleanRaw || "waiting...");
+}
+
+async function toggleConnect() {
+if (port) { await disconnect(); return; }
+try {
+port = await navigator.serial.requestPort();
+const baud = parseInt(document.getElementById("baudSel").value, 10) || 9600;
+await port.open({ baudRate: baud, dataBits: 8, stopBits: 1, parity: "none" });
+try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) {}
+keepReading = true;
+document.getElementById("connBtn").textContent = "Disconnect";
+document.getElementById("connBtn").className = "btn-red";
+document.getElementById("baudSel").disabled = true;
+setPill("ok", "Connected (" + baud + ")");
+setLog("Scale connected! Item ittu Raw data check madu.", "#4ade80");
+readLoop();
+} catch (e) {
+port = null;
+setPill("err", "Connect Failed");
+setLog("Error: " + (e.message || e) + " (232key / old Excel app close madidya check madu!)", "#fca5a5");
+}
+}
+
+async function disconnect() {
+keepReading = false;
+try { if (reader) await reader.cancel(); } catch (e) {}
+try { if (reader) reader.releaseLock(); } catch (e) {}
+reader = null;
+try { if (port) await port.close(); } catch (e) {}
+port = null;
+document.getElementById("connBtn").textContent = "Connect COM3";
+document.getElementById("connBtn").className = "btn-blue";
+document.getElementById("baudSel").disabled = false;
+setPill("", "Disconnected");
+setLog("Disconnected.", "#94a3b8");
+}
+
+async function readLoop() {
+const decoder = new TextDecoder("ascii", { fatal: false });
+let buf = "";
+try {
+reader = port.readable.getReader();
+while (keepReading) {
+const { value, done } = await reader.read();
+if (done) break;
+buf += decoder.decode(value, { stream: true });
+if (buf.length > 1500) buf = buf.slice(-400);
+if (/[\r\n\x02\x03]/.test(buf)) {
+const parts = buf.split(/[\r\n\x02\x03]+/);
+buf = parts.pop();
+for (const raw of parts) {
+const line = raw.trim();
+if (!line) continue;
+rawText = line;
+isUnstable = /\bUS\b|\bUNST/i.test(line);
+const v = parseWeight(line);
+if (v !== null) latestWt = v > 0 ? Math.round(v * 1000) / 1000 : 0;
+updateDisplay();
+checkAutoTrigger();
+}
+} else if (buf.length > 6) {
+rawText = buf.trim();
+updateDisplay();
+}
+}
+} catch (e) {
+if (keepReading) setLog("Read error: " + (e.message || e), "#fca5a5");
+} finally {
+if (keepReading) await disconnect();
+}
+}
+
+function checkAutoTrigger() {
+if (!document.getElementById("autoChk").checked || isSending) return;
+const now = Date.now();
+if (latestWt <= ZERO_WT) {
+if (!zeroSince) zeroSince = now;
+else if (now - zeroSince >= 400) {
+waitingZero = false; stableRef = null; stableSince = 0;
+}
+return;
+}
+zeroSince = 0;
+if (waitingZero || isUnstable || latestWt < MIN_WT || !selectedBox) return;
+if (stableRef === null || Math.abs(latestWt - stableRef) > STABLE_TOL) {
+stableRef = latestWt; stableSince = now;
+} else if (now - stableSince >= STABLE_MS) {
+waitingZero = true; stableRef = null; stableSince = 0;
+sendSingle(true);
+}
+}
+
+function renderState() {
+const pl = document.getElementById("plOverride").value.trim() || state.pickKey || "";
+document.getElementById("plInfo").textContent = pl ? ("PL: " + pl) : "PL: Waiting (Live popup)";
+const left = (state.pendingBoxes || []).length;
+document.getElementById("statInfo").textContent = "Left: " + left + " | Total: " + (state.totalWeight || 0) + " kg";
+const wrap = document.getElementById("chips");
+if (!state.pendingBoxes || state.pendingBoxes.length === 0) {
+selectedBox = null;
+wrap.innerHTML = '<span style="font-size:11px;color:#4ade80;font-weight:700;">' + (pl ? 'All detected boxes saved!' : 'DASHBOARD alli Box 1 entry madu...') + '</span>';
+document.getElementById("sendBtn").textContent = "NO PENDING BOX";
+document.getElementById("sendBtn").disabled = true;
+return;
+}
+if (!selectedBox || state.pendingBoxes.indexOf(selectedBox) === -1) {
+selectedBox = state.pendingBoxes[0];
+}
+wrap.innerHTML = state.pendingBoxes.map(b =>
+<div class="chip' + (b === selectedBox ? ' sel' : '') + '" onclick="pickBox(' + b + ')">B' + b + '</div>'
+).join("");
+document.getElementById("rFrom").value = state.pendingBoxes[0];
+document.getElementById("rTo").value = state.pendingBoxes[state.pendingBoxes.length - 1];
+const btn = document.getElementById("sendBtn");
+btn.textContent = "SEND B" + selectedBox + " (" + latestWt.toFixed(2) + " kg) — Space / F8";
+btn.disabled = isSending;
+}
+
+function pickBox(b) { selectedBox = b; renderState(); }
+
+async function apiPost(body) {
+const res = await fetch(API_URL, {
+method: "POST",
+headers: { "Content-Type": "text/plain;charset=utf-8" },
+body: JSON.stringify(Object.assign({ key: API_KEY }, body))
+});
+return await res.json();
+}
+
+async function syncState(manual) {
+if (isSyncing || isSending) return;
+isSyncing = true;
+try {
+const ov = document.getElementById("plOverride").value.trim();
+const r = await apiPost({ action: "state", pickKey: ov });
+if (r && r.ok) {
+state = r; renderState();
+if (manual) setLog("Synced (" + (r.pickKey || "No PL") + ")", "#4ade80");
+}
+} catch (e) {
+if (manual) setLog("Sync error: " + (e.message || e), "#fca5a5");
+} finally {
+isSyncing = false;
+}
+}
+
+async function pushUpdates(updates, label) {
+const pl = document.getElementById("plOverride").value.trim() || state.pickKey;
+if (!pl) { setLog("Picklist missing! Sheet alli order open madu.", "#fca5a5"); beep(false); return; }
+if (isSending) return;
+isSending = true;
+document.getElementById("sendBtn").disabled = true;
+setLog("Sending " + label + "...", "#fde68a");
+try {
+const r = await apiPost({
+action: "save",
+dashName: state.dashName || "",
+pickKey: pl,
+packer: state.packer || "",
+updates: updates
+});
+if (r && r.ok) {
+state = r;
+waitingZero = true;
+stableRef = null;
+stableSince = 0;
+beep(true);
+setLog("Saved " + label + " -> BOX_WEIGHTS! (Total: " + r.totalWeight + " kg)", "#4ade80");
+renderState();
+} else {
+beep(false);
+setLog((r && r.msg) || "Save failed!", "#fca5a5");
+waitingZero = false;
+}
+} catch (e) {
+beep(false);
+setLog("Network error: " + (e.message || e), "#fca5a5");
+waitingZero = false;
+} finally {
+isSending = false;
+renderState();
+}
+}
+
+function sendSingle(fromAuto) {
+if (!selectedBox) { setLog("Pending box illa!", "#fca5a5"); return; }
+if (latestWt < MIN_WT) {
+if (!fromAuto) { beep(false); setLog("Weight 0 ide! Scale check madu.", "#fca5a5"); }
+return;
+}
+const clean = Math.round(latestWt * 100) / 100;
+const upd = {}; upd[String(selectedBox)] = clean;
+pushUpdates(upd, "B" + selectedBox + " = " + clean + " kg");
+}
+
+function sendRange() {
+const f = parseInt(document.getElementById("rFrom").value, 10);
+const t = parseInt(document.getElementById("rTo").value, 10);
+if (!f || !t || t < f || latestWt < MIN_WT) {
+beep(false); setLog("Valid range & non-zero scale weight irbeku!", "#fca5a5"); return;
+}
+const clean = Math.round(latestWt * 100) / 100;
+const upd = {};
+for (let b = f; b <= t; b++) upd[String(b)] = clean;
+pushUpdates(upd, "B" + f + "-B" + t + " = " + clean + " kg");
+}
+
+document.addEventListener("keydown", (e) => {
+if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+if (e.code === "Space" || e.code === "F8") { e.preventDefault(); sendSingle(false); }
+});
+
+setInterval(() => { if (!document.hidden) syncState(false); }, 3000);
+setInterval(() => { if (selectedBox && !isSending) document.getElementById("sendBtn").textContent = "SEND B" + selectedBox + " (" + latestWt.toFixed(2) + " kg) — Space / F8"; }, 300);
+syncState(false);
+</script>
+</body>
+</html>

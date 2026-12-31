@@ -130,16 +130,16 @@ function setLog(txt, col) {
 
 function parseWeight(line) {
   if (!line || /OL|OVER|ERR/i.test(line)) return null;
-  const s = String(line);
+  const s = String(line).trim();
 
-  // 1) Decimal value idre adanne direct (0.060 -> 0.06, 1.760 -> 1.76)
+  // 1) Decimal value idre (e.g. 0.060, 1.760)
   const decMatch = s.match(/([+-]?\d+\.\d+)/);
   if (decMatch) {
     const dv = parseFloat(decMatch[1]);
     if (!isNaN(dv)) return Math.round(dv * 1000) / 1000;
   }
 
-  // 2) Decimal illade integers idre (grams/unit basis)
+  // 2) Decimal illade integers (e.g. WS+000010 -> 10)
   const intMatch = s.match(/([+-]?\d+)/);
   if (!intMatch) return null;
   const iv = parseFloat(intMatch[1]);
@@ -147,7 +147,12 @@ function parseWeight(line) {
 
   if (/\bkg\b/i.test(s)) return iv;
   if (/\bg\b/i.test(s) && !/kg/i.test(s)) return Math.round((iv / 1000) * 1000) / 1000;
-  if (Math.abs(iv) >= 20) return Math.round((iv / 1000) * 1000) / 1000;
+
+  // Scale raw frame (WS+000010 / zero-padded) -> grams to kg
+  if (/^WS[+-]?\d+$/i.test(s) || /0\d{3,}/.test(intMatch[1])) {
+    return Math.round((iv / 1000) * 1000) / 1000;
+  }
+
   return iv;
 }
 
